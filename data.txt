@@ -1,0 +1,49 @@
+----------------------------------------------// LOGIN SUCCESSFUL //----------------------------------------------
+const loginSuccess= {
+    message: "Login Successful !",
+    user: {
+      _id: "6945b033912bd4494a441566",
+      fullname: "example person",
+      username: "example",
+      email: "example@example.com",
+      gender: "male",
+      avatar: "EP",
+      createdAt: "2025-12-19T20:06:11.115Z",
+      updatedAt: "2025-12-25T15:54:28.628Z",
+      __v: 0,
+    },
+  };
+----------------------------------------------// LOGIN FAILED //----------------------------------------------
+const loginFail={
+    "success": false,
+    "message": "Invalid email or password",
+    "errors": [],
+    "stack": "Error: Invalid email or password "
+}
+
+----------------------------------------------// LOGOUT SUCCESSFUL //----------------------------------------------
+const logoutResponse={
+    "statusCode": 200,
+    "data": null,
+    "message": "Logout successful",
+    "success": true
+}
+
+----------------------------------------------// LOGin handleSubmit //-------------------------------
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+
+    try {
+      const res = await axios.post(
+        "http://localhost:5000/chatapp/v1/auth/login",
+        formData,
+        { withCredentials: true }
+      );
+
+      loginUser(res.data.user);
+      console.log(res.data.user);
+      navigate("/dashboard");
+    } catch (error) {
+      console.error("Login failed:", error.response?.data || error.message);
+    }
+  };

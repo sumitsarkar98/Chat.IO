@@ -1,0 +1,128 @@
+----------------------------------------------------- socket.io express app.js ----------------------------------------------------
+
+import express from "express";
+import http from "http";
+import { Server } from "socket.io";
+import chatRoutes from "./routes/chat.routes.js"; // your sendMessage routes
+
+const app = express();
+app.use(express.json());
+
+const server = http.createServer(app);
+
+const io = new Server(server, {
+  cors: {
+    origin: "*", // set to your frontend domain in production
+    methods: ["GET", "POST"],
+  },
+});
+
+// Socket.io connection
+io.on("connection", (socket) => {
+  console.log("A user connected:", socket.id);
+
+  // Join user-specific room for private messages
+  socket.on("join", (userId) => {
+    socket.join(userId); // room = userId
+    console.log(`User ${userId} joined room`);
+  });
+
+  // Listen for typing indicator
+  socket.on("typing", ({ conversationId, senderId }) => {
+    socket.to(conversationId).emit("typing", { senderId });
+  });
+
+  socket.on("disconnect", () => {
+    console.log("User disconnected:", socket.id);
+  });
+});
+
+app.use("/chat", chatRoutes);
+
+const PORT = process.env.PORT || 5000;
+server.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+
+export { io };
+
+
+----------------------------------------------------- socket.io controller.js ----------------------------------------------------
+
+import Message from "../models/message.model.js";
+import Conversation from "../models/conversation.model.js";
+import { io } from "../server.js"; // import socket instance
+
+export const sendMessage = async (req, res) => {
+  try {
+    const senderId = req.user._id;
+    const { message, conversationId, receiverId } = req.body;
+
+    let conversation;
+
+    if (conversationId) {
+      conversation = await Conversation.findById(conversationId);
+      if (!conversation) return res.status(404).json({ message: "Conversation not found" });
+    } else if (receiverId) {
+      conversation = await Conversation.findOne({
+        isGroup: false,
+        participants: { $all: [senderId, receiverId], $size: 2 },
+      });
+      if (!conversation) {
+        conversation = await Conversation.create({
+          participants: [senderId, receiverId],
+          isGroup: false,
+        });
+      }
+    } else {
+      return res.status(400).json({ message: "conversationId or receiverId required" });
+    }
+
+    // Save message
+    const newMessage = await Message.create({
+      conversationId: conversation._id,
+      sender: senderId,
+      message,
+    });
+
+    conversation.lastMessage = newMessage._id;
+    await conversation.save({ validateBeforeSave: false });
+
+    const populatedMessage = await Message.findById(newMessage._id)
+      .populate("sender", "fullname username avatar")
+      .populate("conversationId", "participants");
+
+    // -------------------------
+    // EMIT REAL-TIME MESSAGE
+    // -------------------------
+    // Send to all participants except sender
+    conversation.participants.forEach((userId) => {
+      if (userId.toString() !== senderId.toString()) {
+        io.to(userId.toString()).emit("newMessage", populatedMessage);
+      }
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Message sent",
+      data: populatedMessage,
+      conversationId: conversation._id,
+    });
+
+  } catch (err) {
+    console.error("Send message error:", err);
+    return res.status(500).json({ message: "Server error" });
+  }
+};
+
+----------------------------------------------------- socket.io frontend.jsx ----------------------------------------------------
+import { io } from "socket.io-client";
+
+const socket = io("http://localhost:5000");
+
+// Join room on login
+socket.emit("join", currentUser._id);
+
+// Listen for new messages
+socket.on("newMessage", (message) => {
+  // update UI in real-time
+  console.log("Received message:", message);
+});
